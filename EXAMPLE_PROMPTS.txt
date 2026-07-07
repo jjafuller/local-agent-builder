@@ -25,7 +25,7 @@ The Orchestrator has NO web tools and NO file reading tools. It delegates to Sea
 The Searcher has NO file reading tools. It delegates to Analyzers.
 The Analyzer has NO web tools and NO delegation capability. It reads files and returns findings.
 
-This separation is enforced TWO ways in app.py:
+This separation is enforced TWO ways in Program.cs:
 1. Tool withholding: each SubAgentConfig gets only its own selective tool list.
 2. Scoped sub_agents: each SubAgentConfig declares which children it can delegate to via sub_agents=[...].
    The engine only injects delegate_tasks into agents that have children. Leaf agents cannot delegate.
@@ -110,9 +110,9 @@ Agent Architecture
 
 CRITICAL: Document Ingestion is NOT an LLM Activity
    - The vector database is populated at STARTUP, before the LLM loop begins.
-   - The application code in `app.py` must:
+   - The application code in `Program.cs` must:
      1. Read RAG config from `settings.rag` (library_dir, chunk_size, etc.)
-     2. Instantiate VectorStore from `src/utils/vectorstore.py`
+     2. Instantiate VectorStore from `src/Utils/VectorStore.cs`
      3. Call `vectorstore.sync()` to scan for new/changed files, parse them
         (liteparse preferred, markitdown fallback), chunk via semchunk, embed
         via /v1/embeddings, and store in sqlite-vec
@@ -131,7 +131,7 @@ RAG Library Configuration
    - Chunk size and overlap are configurable via `settings.rag.chunk_size`
      and `settings.rag.chunk_overlap`.
    - If RAG is not needed, remove `sqlite-vec` and `semchunk` from deps,
-     delete `src/tools/rag.py` and `src/utils/vectorstore.py`, and remove
+     delete `src/Tools/RagTools.cs` and `src/Utils/VectorStore.cs`, and remove
      the embedding and RAG config blocks from config_template.yaml.
 
 Operational Requirements

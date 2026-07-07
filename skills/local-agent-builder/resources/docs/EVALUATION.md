@@ -10,7 +10,7 @@ from the `basic-tui-agent` scaffold.
 Every scaffold agent can be run headlessly:
 
 ```bash
-python src/app.py --prompt "your query" --auto-approve
+dotnet run -- --prompt "your query" --auto-approve
 ```
 
 The evaluation framework exploits this to run the agent programmatically
@@ -19,12 +19,12 @@ and consists of three files:
 
 | File | Role |
 |---|---|
-| `eval/evaluate.py` | Generic harness (copy as-is, do not modify) |
+| `eval/EvalRunner.cs` | Generic harness (copy as-is, do not modify) |
 | `eval/dataset.jsonl` | **Agent-specific** queries + scoring criteria |
 | `eval/eval_config.yaml` | LLM judge config (which model grades the output) |
 
 > [!IMPORTANT]
-> `evaluate.py` is **generic** — it works for any scaffold agent unchanged.
+> `EvalRunner.cs` is **generic** — it works for any scaffold agent unchanged.
 > `dataset.jsonl` is **agent-specific** — you must write it for your agent.
 > The harness is not intended to be run without a properly configured dataset.
 
@@ -77,7 +77,7 @@ Use for: simple factual queries with exact ground-truth answers.
 
 #### `regex` — Pattern matching
 
-Each criterion uses a `"pattern"` key (Python regex) instead of `"answer"`.
+Each criterion uses a `"pattern"` key (C#/.NET regex) instead of `"answer"`.
 Useful when the answer format varies (e.g., currency: `£\d+`, dates: `\d{4}`).
 
 ```json
@@ -130,19 +130,19 @@ Weights must sum to 1.0. Each criterion contributes proportionally:
 
 ```bash
 # Run all items once
-python eval/evaluate.py
+dotnet run -- --eval
 
-# Run first 5 items, 3 times each (for variance)
-python eval/evaluate.py --limit 5 --runs 3
+# Run first 5 items
+dotnet run -- --eval --limit 5
 
-# Tag results with model + hardware for comparison
-python eval/evaluate.py --model qwen3-30b-a3b --hardware strix-halo
+# Write results to a custom file
+dotnet run -- --eval --output eval/results_strix_halo.jsonl
 
 # Use a specific agent config (otherwise uses default ~/.agent/config.yaml)
-python eval/evaluate.py --config ~/.my-agent/config.yaml
+dotnet run -- --eval --config ~/.my-agent/config.yaml
 
-# Use a different judge LLM
-python eval/evaluate.py --eval-config eval/eval_config_strong.yaml
+# Use a custom dataset
+dotnet run -- --eval --dataset eval/dataset_smoke.jsonl
 ```
 
 Results are appended to `eval/results.jsonl`. Already-scored `(query, model, run_index)`
@@ -174,11 +174,7 @@ A simple way to aggregate:
 
 ```bash
 # Average score across all runs
-python3 -c "
-import json, statistics
-scores = [json.loads(l)['score'] for l in open('eval/results.jsonl') if l.strip()]
-print(f'n={len(scores)}  avg={statistics.mean(scores):.3f}  min={min(scores):.3f}  max={max(scores):.3f}')
-"
+powershell -NoProfile -Command "$scores = Get-Content eval/results.jsonl | Where-Object { $_.Trim() } | ForEach-Object { (ConvertFrom-Json $_).score }; $avg = ($scores | Measure-Object -Average).Average; $min = ($scores | Measure-Object -Minimum).Minimum; $max = ($scores | Measure-Object -Maximum).Maximum; 'n={0}  avg={1:N3}  min={2:N3}  max={3:N3}' -f $scores.Count, $avg, $min, $max"
 ```
 
 ---

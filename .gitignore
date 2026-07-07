@@ -1,13 +1,9 @@
-**/*__pycache__
-**/*.pyc
 workspace
-venv
 agent-framework
 research/
 
-# Python packaging/builds
-*.egg-info/
-.eggs/
-*.egg
+# .NET build outputs
+**/bin/
+**/obj/
 build/
 dist/

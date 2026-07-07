@@ -7,9 +7,9 @@ When building agents with Microsoft's `agent-framework` locally, strict boilerpl
 You will find scaffold projects and documentation for how to create agents in the `scaffolds` and `docs` subfolders. **DO NOT edit or touch the files inside these folders.** These are strictly read-only references.
 
 > [!NOTE]
-> While this file explains structural implementation and python boilerplate, you **MUST** reference [`PROMPTING.md`](./PROMPTING.md) to understand how to write instructions that guide agent behavior reliably on local hardware.
+> While this file explains structural implementation and C#/.NET boilerplate, you **MUST** reference [`PROMPTING.md`](./PROMPTING.md) to understand how to write instructions that guide agent behavior reliably on local hardware.
 
-**Rule: NEVER construct an agent from scratch. You MUST copy the contents of the `examples/basic-tui-agent/` directory to your main project folder as your starting point. Modify as little as possible of the scaffold—it works like a charm! Focus your changes strictly on translating the required agent structure and instructions into `src/app.py` and `src/prompts.py`, and updating the related `pyproject.toml`, `README.md`, and config YAML (`src/config_template.yaml`). Most of your edits should be in `src/prompts.py` and `src/app.py`. Avoid editing the core engine files (under `src/engine/`) — in 99% of cases there is a config toggle, format variable, or SDK parameter that achieves what you need without touching engine code. Only make minimal, targeted engine edits when there is genuinely no alternative.**
+**Rule: NEVER construct an agent from scratch. You MUST copy the contents of the `examples/basic-tui-agent/` directory to your main project folder as your starting point. Modify as little as possible of the scaffold—it works like a charm! Focus your changes strictly on translating the required agent structure and instructions into `src/Program.cs` and `src/Prompts.cs`, and updating the related `BasicTuiAgent.csproj`, `README.md`, and config YAML (`src/config_template.yaml`). Most of your edits should be in `src/Prompts.cs` and `src/Program.cs`. Avoid editing the core engine files (under `src/Engine/`) — in 99% of cases there is a config toggle, format variable, or SDK parameter that achieves what you need without touching engine code. Only make minimal, targeted engine edits when there is genuinely no alternative.**
 
 **Rule: DO NOT REWRITE EXISTING TOOLS. If a tool already exists in the scaffold (e.g., file interaction tools, web search, document parsers), assume it does not require any editing or only requires minor edits. Review the implementation and docs to see if you can use it without modification, and prioritize doing so. If you need to modify it, check existing documentation and source code comments for hints/guidance, keeping changes to the absolute minimum. Rewriting an existing tool from scratch is strictly prohibited and likely incorrect.**
 
@@ -22,43 +22,42 @@ The scaffold provides this exact structure out-of-the-box:
 your-main-project/  <-- (This is the copied examples/basic-tui-agent/ folder)
 ├── .env                  # Untracked API bases & dummy keys
 ├── .env.example          # Template for .env (checked into source control)
-├── pyproject.toml        # Application configuration and dependencies
+├── BasicTuiAgent.csproj        # Application configuration and dependencies
 ├── src/
-│   ├── app.py            # Declarative AgentBuilder entrypoint
-│   ├── config.py         # Config loader (YAML + ENV fallback)
+│   ├── Program.cs            # Declarative AgentBuilder entrypoint
+│   ├── Config.cs         # Config loader (YAML + ENV fallback)
 │   ├── config_template.yaml # Scaffold configuration dictionary template
-│   ├── engine/           # Internal generic event and orchestrator loops
-│   ├── prompts.py        # Long multi-line instruction strings
-│   ├── utils/            # Optional helpers to prune if unneeded
-│   │   ├── parsers.py    # `markitdown` and `liteparse` conversion scripts
-│   │   └── vectorstore.py # RAG vector store (sqlite-vec, semchunk). Delete if not using RAG.
-│   └── tools/            # Agent tools grouped by logical domain
-│       ├── __init__.py     # Aggregates and exports WORKSPACE_TOOLS + RAG_TOOLS
-│       ├── core.py         # Core quota logic
-│       ├── fs.py           # File system tools
-│       ├── web.py          # Web fetch tools (uses `utils/parsers.py`)
-│       ├── todos.py        # Workflow tools
-│       ├── meta.py         # Cognitive constraints
-│       └── rag.py          # RAG tools (semantic_search, keyword_search). Delete if not using RAG.
+│   ├── Engine/           # Internal generic event and orchestrator loops
+│   ├── Prompts.cs        # Long multi-line instruction strings
+│   ├── Utils/            # Optional helpers to prune if unneeded
+│   │   ├── Parsers.cs    # `markitdown` and `liteparse` conversion scripts
+│   │   └── VectorStore.cs # RAG vector store (sqlite-vec, semchunk). Delete if not using RAG.
+│   └── Tools/            # Agent tools grouped by logical domain
+│       ├── ToolRegistry.cs     # Aggregates and exports WORKSPACE_TOOLS + RAG_TOOLS
+│       ├── ToolQuota.cs         # Core quota logic
+│       ├── Workspace.cs           # File system tools
+│       ├── WebTools.cs          # Web fetch tools (uses `Utils/Parsers.cs`)
+│       ├── TodoTools.cs        # Workflow tools
+│       ├── MetaTools.cs         # Cognitive constraints
+│       └── RagTools.cs          # RAG tools (semantic_search, keyword_search). Delete if not using RAG.
 └── docs/                 # Included local data
 ```
 
-### Virtual Environment Handling
+### .NET Project Handling
 Provide initial scripting configurations to the user:
 ```bash
-python -m venv venv
-source venv/bin/activate
-pip install -e .
+dotnet restore
+dotnet build
 ```
 
 For system-wide command installation (creating isolated binary wrapper):
 ```bash
-pipx install .
+dotnet tool install --global --add-source ./nupkg basic-tui-agent
 ```
 
 ### Workspace File System Handling
 Agents need scratchpads and memory. The scaffold provides an abstract file system togglable between Sandboxed Memory and actual Disk directories.
-1. `type: "memory"` (Default): Writes and reads are stored purely in the python memory dict. Wiped on exit.
+1. `type: "memory"` (Default): Writes and reads are stored purely in an in-process memory dictionary. Wiped on exit.
 2. `type: "disk"`: Reads and writes are executed on the host's actual OS directory. Path traversal is stripped automatically.
 
 Set this explicitly in `config.yaml`:
@@ -72,14 +71,14 @@ settings:
 Note: Tools like `/files` TUI picker and agent `write_workspace_file` natively support this toggle out-of-the-box. When `session_isolation` is enabled, all file operations are transparently routed to a per-run subfolder — agents are unaware of the folder and just read/write files normally.
 
 ### Local Configuration and Secrets Isolation
-Secrets belong inside `.env` via `python-dotenv`, while runtime states (`enable_thinking`, workspace config) belong in `config.yaml`. 
+Secrets belong in environment variables such as `OPENAI_API_KEY`, while runtime states (`enable_thinking`, workspace config) belong in `config.yaml`. 
 
 **Global Agent Configuration Rules:**
 - The configuration loader inherently targets a system-wide directory: `~/.{AGENT_NAME}/config.yaml` (e.g., `~/.basic-tui-agent/config.yaml`).
 - On first startup, if that file is missing, the scaffold automatically creates the directory and copies its bundled `src/config_template.yaml` template directly into the user's home partition.
-- Developers can overwrite this path at runtime utilizing the `--config` or `-c` CLI flag (e.g., `python src/app.py --config ./local_config.yaml`).
+- Developers can overwrite this path at runtime utilizing the `--config` or `-c` CLI flag (e.g., `dotnet run -- --config ./local_config.yaml`).
 
-Reference `examples/basic-tui-agent/src/config.py` for exact merging implementation and early-stage parameter extraction.
+Reference `examples/basic-tui-agent/src/Config.cs` for exact merging implementation and early-stage parameter extraction.
 
 ### Session Persistence Recovery Recipe
 
@@ -100,27 +99,30 @@ The scaffold natively implements conversational recovery without missing a beat 
 
 **CLI Recovery Flags:**
 System persistence can be bypassed securely from the command line using:
-- `python src/app.py --list-sessions`
-- `python src/app.py --resume <session_id>` (Works interactively by booting the TUI, or headlessly if appended alongside `--prompt`)
+- `dotnet run -- --list-sessions`
+- `dotnet run -- --resume <session_id>` (Works interactively by booting the TUI, or headlessly if appended alongside `--prompt`)
 
 > [!IMPORTANT]
-> When using the `basic-tui-agent` scaffold to create new applications, you **MUST** update the `name` and `description` bindings in the `AgentBuilder` block inside `src/app.py` (which usually reads from `config.py`). These dictate the UI branding and internal storage namespaces.
+> When using the `basic-tui-agent` scaffold to create new applications, you **MUST** update the `name` and `description` bindings in the `AgentBuilder` block inside `src/Program.cs` (which usually reads from `Config.cs`). These dictate the UI branding and internal storage namespaces.
 
 ### Conversational Memory Recipe
 
 When `enable_conversational_memory: true`, the framework's built-in `InMemoryHistoryProvider` can automatically inject and manage histories seamlessly. You do not need to manage history lists manually.
-**Reference Implementation:** State passing is completely insulated within the framework `engine/orchestrator.py`. You only need to define components declaring `SubAgentConfig` definitions.
+**Reference Implementation:** State passing is completely insulated within the framework `Engine/Orchestrator.cs`. You only need to define components declaring `SubAgentConfig` definitions.
 
 ## 2. Managing the <think> Token Artifacts
 Small LLMs can hallucinate unbalanced tags. You must strip them natively using regex before final user display:
-```python
-import re
-def clean_reasoning_tags(s: str) -> str:
-    s = re.sub(r"<(think|thought)>.*?</\1>", "", s, flags=re.DOTALL | re.IGNORECASE)
-    return re.sub(r"<(think|thought)>.*", "", s, flags=re.DOTALL | re.IGNORECASE).strip()
+```csharp
+using System.Text.RegularExpressions;
+
+static string CleanReasoningTags(string value)
+{
+    value = Regex.Replace(value, @"<(think|thought)>.*?</\1>", "", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+    return Regex.Replace(value, @"<(think|thought)>.*", "", RegexOptions.Singleline | RegexOptions.IgnoreCase).Trim();
+}
 ```
 
-**Streaming reasoning display:** When `enable_thinking` is on, local LLMs emit reasoning via `delta.model_extra["reasoning_content"]` (not surfaced by agent-framework's `ChatCompletionClient`). This is natively parsed by the `engine/tui.py`.
+**Streaming reasoning display:** When `enable_thinking` is on, local LLMs emit reasoning via `delta.model_extra["reasoning_content"]` (not surfaced by agent-framework's `ChatCompletionClient`). This is natively parsed by the `Engine/Tui.cs`.
 
 ## 3. The `think_tool` Reflection Pattern
 
@@ -128,16 +130,22 @@ For non-reasoning models (or when the native `<think>` system is disabled via co
 
 This arrests "infinite loop confusion". Provide specific instructions within the tool documentation.
 
-```python
-from agent_framework import tool
+```csharp
+internal static class MetaTools
+{
+    public static Task<string> Think(JsonElement root)
+    {
+        var reflection = JsonArgs.String(root, "reflection");
+        return Task.FromResult($"Reflection recorded successfully: {reflection}");
+    }
+}
 
-@tool(approval_mode="never_require")
-def think_tool(reflection: str) -> str:
-    """Use this to record deliberate thinking / reasoning about the current situation and potentially next steps in a concise way.
-    
-    [AGENT INSTRUCTION: Always tailor this tool's docstring to the specific domain you are coding for to ensure the LLM knows what to "think" about.]
-    """
-    return f"Reflection recorded successfully: {reflection}"
+// Register the tool with a domain-specific description in ToolRegistry.cs.
+new ToolDefinition(
+    "think_tool",
+    "Record a concise reflection about the current situation and next step.",
+    Obj(("reflection", "string")),
+    MetaTools.Think);
 ```
 
 ## 4. Tool Quota Management Recipe
@@ -166,27 +174,27 @@ settings:
 ```
 
 > [!TIP]
-> **Auto-populated prompt variables:** The engine automatically extracts all quota keys from config and injects them as `{key_quota}` format variables into both orchestrator and sub-agent prompts at runtime. You do NOT need to modify `engine/orchestrator.py` to add new quota variables. Simply add the key in `config_template.yaml` and reference `{key_quota}` in your prompt string.
+> **Auto-populated prompt variables:** The engine automatically extracts all quota keys from config and injects them as `{key_quota}` format variables into both orchestrator and sub-agent prompts at runtime. You do NOT need to modify `Engine/Orchestrator.cs` to add new quota variables. Simply add the key in `config_template.yaml` and reference `{key_quota}` in your prompt string.
 
 > [!WARNING]
-> Because quotas can be EITHER integers or dictionaries, **DO NOT** use chained deep `.get()` calls like `quotas.get("tool", {}).get("limit", 10)`. You will trigger an `AttributeError: 'int' object has no attribute 'get'` when the value is a flat integer. If you must read limits manually, check `isinstance(val, int)`.
+> Because quotas can be EITHER integers or dictionaries in YAML, **DO NOT** assume every quota deserializes from an object form. Use the scaffold's `QuotaConfig` YAML converter and helper methods such as `Config.GetQuotaLimit("tool", 10)` and `Config.GetQuotaRule("read_workspace_file", "max_lines", 300)`.
 
-2. Wrap your tools natively using the `@with_quota` decorator found in `examples/basic-tui-agent/src/tools.py`.
-3. Inside your tool, use `_get_tool_rule(tool_name, rule_key, default)` to extract specific constraints without needing to parse the config dictionary manually.
+2. At the start of each tool handler, call `ToolQuota.Check("tool_name")` and return its message if it reports exhaustion.
+3. Inside your tool, use `Config.GetQuotaRule(toolName, ruleKey, defaultValue)` to extract specific constraints without manually parsing the config dictionary.
 
 ## 5. Universal Document Processing Without Cloud APIs
-**Rule: Always use `markitdown` or `liteparse` to convert downloaded webpages, raw HTML, PDFs, and rich documents into markdown formats before parsing. These parsing helper functions (found in `src/utils/parsers.py`) are typically NOT meant as agent tools. Avoid decorating them with `@tool` or passing them directly into the `AgentBuilder` in `src/app.py`. Instead, they are programmatic utilities called internally under the hood by actual agent tools (like `fetch_url_to_workspace`).**
+**Rule: Always use a document conversion utility such as MarkItDown or Liteparse when handling downloaded webpages, raw HTML, PDFs, and rich documents. These parsing helper functions (found in `src/Utils/Parsers.cs`) are typically NOT meant as agent tools. Avoid registering them as `ToolDefinition` values or passing them directly into the `AgentBuilder` in `src/Program.cs`. Instead, they are programmatic utilities called internally under the hood by actual agent tools (like `fetch_url_to_workspace`).**
 
 ### Microsoft MarkItDown 
 Microsoft's `markitdown` provides universal parsing for text-native files (HTML, Office, basic PDF).
-**Reference Implementation:** Import and utilize the safe, size-capped `convert_to_markdown` function located entirely within `examples/basic-tui-agent/src/utils/parsers.py`.
+**Reference Implementation:** Import and utilize the safe, size-capped `convert_to_markdown` function located entirely within `examples/basic-tui-agent/src/Utils/Parsers.cs`.
 
 ## Tool Authorization (Human-In-The-Loop)
 
 You must protect the host computer from dangerous tool execution (like executing raw bash commands or deleting systemic files).
 
-**Rule: DO NOT hardcode human approvals inside Python logic.**
-You should explicitly define all tools using the standard `@tool` decorator without any keyword arguments. Do **not** use `approval_mode="always_require"`.
+**Rule: DO NOT hardcode human approvals inside C#/.NET logic.**
+You should explicitly define all tools as `ToolDefinition` values without hardcoding approval behavior into their handlers. Do **not** put approval prompts inside individual tool methods.
 
 Instead, the scaffolding `AgentBuilder` handles enforcing these bounds dynamically via the YAML configurations. To protect a tool with potentially dangerous outcomes, direct the user to assign it inside `config.yaml`:
 ```yaml
@@ -195,41 +203,41 @@ settings:
     my_destructive_tool: "require_approval"
 ```
 
-When an agent attempts to call a tool protected via `config.yaml`, the orchestrator natively intercepts it via `user_input_requests` and propagates it to your interactive TUI or blocks it within headless environments automatically.
+When an agent attempts to call a tool protected via `config.yaml`, the orchestrator checks the configured permission mode and routes approval through the interactive TUI callback or blocks the call in headless mode unless `--auto-approve` is set.
 ### Liteparse (LlamaIndex)
 For advanced PDF layout interpretation or heavy OCR via local subprocess execution, utilize Node.js-based `@llamaindex/liteparse`.
-**Reference Implementation:** Use the `extract_advanced_pdf` (or `robust_ocr_parse`) function natively baked into `examples/basic-tui-agent/src/utils/parsers.py` to seamlessly execute CLI extraction.
+**Reference Implementation:** Use the `extract_advanced_pdf` (or `robust_ocr_parse`) function natively baked into `examples/basic-tui-agent/src/Utils/Parsers.cs` to seamlessly execute CLI extraction.
 
 ## 6. Sub-Agent Delegation with TUI Streaming
-**Rule: To enable deeply nested sub-agents with live UI token streams, DO NOT use `.as_tool()`.**
-Instead, build a manual wrapper that propagates async streams up to the chat UI. 
-You **MUST** strictly define agents using the pattern implemented in `examples/basic-tui-agent/src/app.py`. Do not try to write the framework manual intercept blocks.
+**Rule: To enable deeply nested sub-agents with live UI token streams, DO NOT expose sub-agents as ordinary tools.**
+Instead, use the scaffold's `delegate_tasks` wrapper so nested agent output can propagate up to the chat UI. 
+You **MUST** strictly define agents using the pattern implemented in `examples/basic-tui-agent/src/Program.cs`. Do not try to write the framework manual intercept blocks.
 
 > [!WARNING]
 > **CRITICAL SUB-AGENT CODING RULES:**
-> 1. **Location:** You **MUST** define delegation logic through standard `SubAgentConfig(tools=[...])` parameters in `src/app.py`. The engine automatically builds concurrent pipelines.
-> 2. **Flat Registry for Nested Delegation:** The orchestration engine already natively supports nested sub-agent delegation out-of-the-box (e.g. Orchestrator -> Search Sub-Agent -> Page Analyzer Sub-Agent). You MUST declare all sub-agents in a flat list in `src/app.py` and pass them to the `AgentBuilder` (e.g. `sub_agents=[searcher_agent, analyzer_agent]`). The engine automatically injects the `delegate_tasks` tool to any sub-agent in the list — do NOT modify `src/engine/orchestrator.py` to add delegation support.
-> 3. **Recursive Tracking:** Parent agents use `contextvars` to release their concurrency token before `await asyncio.gather(...)` to avoid deadlocks. This is pre-configured in the basic scaffold `engine/orchestrator.py`.
-> 4. **Concurrency:** Always use an `asyncio.Semaphore` tied to `config.cfg["settings"]["concurrency"]["max_concurrent_tasks"]`.
+> 1. **Location:** You **MUST** define delegation logic through standard `SubAgentConfig(tools=[...])` parameters in `src/Program.cs`. The engine automatically builds concurrent pipelines.
+> 2. **Scoped Child Registry for Nested Delegation:** The orchestration engine already natively supports nested sub-agent delegation out-of-the-box (e.g. Orchestrator -> Search Sub-Agent -> Page Analyzer Sub-Agent). You MUST declare each agent's direct children in `src/Program.cs` and pass only the orchestrator's direct children to the `AgentBuilder` (e.g. `[searcher]`, with `searcher` holding `[analyzer]`). The engine automatically injects the `delegate_tasks` tool into any agent that has children — do NOT modify `src/Engine/Orchestrator.cs` to add delegation support.
+> 3. **Recursive Tracking:** Parent agents use shared async state and bounded task scheduling so nested delegation does not deadlock.
+> 4. **Concurrency:** Always use a `SemaphoreSlim` tied to `Config.Current.Settings.Concurrency.MaxConcurrentTasks`.
 
 ### Bounded Concurrency Implementations
 When implementing concurrent scatter-gather operations:
-1. Ensure you utilize an `asyncio.Semaphore` loaded from the local configurations to throttle the event loop natively, protecting the machine from queue exhaustion.
-2. Rely natively on the existing `tool_quotas_ctx` `ContextVar`. Do not clear or reset it inside child coroutines. Because Python's `asyncio` inherits `ContextVars`, all spun-up coroutines will intrinsically mutate the shared quota dictionary pool, preventing the collective suite of agents from bypassing total hardware constraints.
+1. Ensure you utilize a `SemaphoreSlim` loaded from the local configurations to throttle the event loop natively, protecting the machine from queue exhaustion.
+2. Rely on the shared quota state carried through async execution. Do not clear or reset it inside child tasks; all agents must draw from the same quota pool.
 
-**Customizing UI Output:** When triggering the stream callback across overlapping threads, you MUST explicitly pass `agent_name` to correctly label the nested streams dynamically in the UI console:
-```python
-await subagent_callback(update, is_subagent=True, agent_name=f"SubAgent_{task_name}")
+**Customizing UI Output:** When triggering callbacks across overlapping tasks, you MUST explicitly pass the agent name to correctly label nested streams dynamically in the UI console:
+```csharp
+await callbacks.OnAssistantTextAsync($"SubAgent_{taskName}", updateText);
 ```
 
 ## 7. Headless Execution (Cron/Batch processing)
 Agents built using this scaffold natively support headless CLI operations for server-side or batch processing scripts.
 
-By skipping the TUI and directly invoking local streams to `sys.stdout`, you can trigger one-shot tasks:
+By skipping the TUI and writing to stdout, you can trigger one-shot tasks:
 ```bash
-python src/app.py --prompt "Analyze the provided log files and output a markdown summary."
+dotnet run -- --prompt "Analyze the provided log files and output a markdown summary."
 ```
-This is fully baked into the `AgentBuilder.start()` execution loop inherited from `src/engine/tui.py`.
+This is fully baked into the scaffold startup path in `src/Program.cs` and the orchestration loop in `src/Engine/Orchestrator.cs`.
 
 ### 7.1 Required Artifact Enforcement
 When running in headless mode, you can optionally enforce that the agent produces a specific file before terminating. If the agent attempts to complete the task without creating this file, the engine will intercept the exit, inject a warning prompt, and push the agent to continue.
@@ -244,14 +252,14 @@ This check triggers exactly once per session to avoid infinite loops.
 ### 7.2 Global Auto-Approvals for Automations
 Headless scripts will naturally halt and silently fail if an agent attempts to execute an `always_require` Human-in-the-Loop tool without an interactive UI attached.
 
-For full pipeline automation unbothered by these explicit constraints, you **MUST** provide the `--auto-approve` argument. You can deploy this global flag universally across both Headless batch systems and Textual TUI contexts to dynamically bypass all widget suspensions.
+For full pipeline automation unbothered by these explicit constraints, you **MUST** provide the `--auto-approve` argument. You can deploy this global flag universally across both Headless batch systems and Terminal.Gui TUI contexts to dynamically bypass all widget suspensions.
 ```bash
-python src/app.py --prompt "Delete all unneeded files in the scratch directory" --auto-approve
+dotnet run -- --prompt "Delete all unneeded files in the scratch directory" --auto-approve
 ```
 
 ### 7.3 Background Mailbox Daemon Integration (Stage 2 Add-on)
 Agents can optionally be wrapped into a background email-driven workflow where a dedicated process polls an inbox, injects emails into the agent via `--prompt-file`, and replies with the output.
-**Rule: This is a Stage 2 workflow. If a user asks you to integrate an agent with email or run it as a background service answering messages, you MUST read and implement the rules specifically found in [`MAILBOX.md`](./MAILBOX.md) and deploy the optional `mailbox-daemon-addon` scaffold.** Do not attempt to embed email IMAP/SMTP protocols into `app.py` or the agent's tools directly.
+**Rule: This is a Stage 2 workflow. If a user asks you to integrate an agent with email or run it as a background service answering messages, you MUST read and implement the rules specifically found in [`MAILBOX.md`](./MAILBOX.md) and deploy the optional `mailbox-daemon-addon` scaffold.** Do not attempt to embed email IMAP/SMTP protocols into `Program.cs` or the agent's tools directly.
 
 ## 8. Todo Checklist Tracking Strategy
 **Rule: Always use Markdown Checkbox Lists for agent tasks tracking.**

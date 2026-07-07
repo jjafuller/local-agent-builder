@@ -5,7 +5,7 @@
 The scaffold supports local Retrieval-Augmented Generation (RAG) using a sqlite-vec backed vector database. The architecture strictly separates **programmatic ingestion** (startup) from **LLM querying** (runtime).
 
 ```
-STARTUP (app.py)                          RUNTIME (Agent Loop)
+STARTUP (Program.cs)                          RUNTIME (Agent Loop)
 ┌─────────────────────────┐               ┌─────────────────────────┐
 │ 1. Read RAG config      │               │ Agent tools:            │
 │ 2. Instantiate VectorStore              │ • semantic_search()     │
@@ -20,39 +20,33 @@ STARTUP (app.py)                          RUNTIME (Agent Loop)
 ```
 
 > [!CAUTION]
-> **Document embedding is a programmatic utility, NOT an agent tool.** The `VectorStore` class (`src/utils/vectorstore.py`) handles all ingestion logic. It must NEVER be decorated with `@tool` or passed to the `AgentBuilder`. Only the wrapper tools in `src/tools/rag.py` are agent-facing.
+> **Document embedding is a programmatic utility, NOT an agent tool.** The `VectorStore` class (`src/Utils/VectorStore.cs`) handles all ingestion logic. It must NEVER be decorated with agent tool or passed to the `AgentBuilder`. Only the wrapper tools in `src/Tools/RagTools.cs` are agent-facing.
 
-## Setup in app.py
+## Setup in Program.cs
 
-To enable RAG in your agent application, add the following to `src/app.py`:
+To enable RAG in your agent application, add the following to `src/Program.cs`:
 
-```python
-from utils.vectorstore import VectorStore
-from tools.rag import init_rag_tools, semantic_search, keyword_search, list_library_files, read_library_file
-from tools.meta import think_tool
-import config
+```csharp
+var ragConfig = Config.Current.Settings.Rag;
+if (ragConfig.Enabled)
+{
+    var vectorStore = new VectorStore(
+        ragConfig.LibraryDir,
+        Config.Current.Api.EmbeddingBaseUrl ?? Config.Current.Api.OpenAiBaseUrl,
+        Config.Current.Api.EmbeddingModel ?? Config.Current.Api.OpenAiModel,
+        ragConfig.ChunkSize,
+        ragConfig.ChunkOverlap,
+        ragConfig.SearchResults);
 
-# --- RAG Setup (runs at startup, before the agent loop) ---
-rag_cfg = config.cfg.get("settings", {}).get("rag", {})
-if rag_cfg.get("enabled", False):
-    vs = VectorStore(
-        library_dir=rag_cfg.get("library_dir", f"~/.{config.APP_NAME}/libraries"),
-        embedding_url=config.cfg["api"].get("embedding_base_url", config.cfg["api"]["openai_base_url"]),
-        embedding_model=config.cfg["api"].get("embedding_model", config.cfg["api"]["openai_model"]),
-        chunk_size=rag_cfg.get("chunk_size", 1000),
-        chunk_overlap=rag_cfg.get("chunk_overlap", 150),
-        search_results=rag_cfg.get("search_results", 5),
-    )
-    stats = vs.sync()
-    print(f"RAG index: {stats['new']} new, {stats['unchanged']} unchanged, {stats['total_chunks']} total chunks")
-    init_rag_tools(vs)
+    var stats = await vectorStore.SyncAsync();
+    RagTools.Initialize(vectorStore);
+}
 
-# --- Agent Setup ---
-builder = AgentBuilder(
-    name=config.APP_NAME,
-    instructions=ORCHESTRATOR_INSTRUCTIONS,
-    tools=[semantic_search, keyword_search, list_library_files, read_library_file, think_tool],
-)
+var builder = new AgentBuilder(
+    Config.AppTitle,
+    Config.AppDescription,
+    Prompts.OrchestratorInstructions,
+    [RagTools.SemanticSearch, RagTools.KeywordSearch, RagTools.ListLibraryFiles, RagTools.ReadLibraryFile, MetaTools.Think]);
 ```
 
 ## Configuration
@@ -113,7 +107,7 @@ The library directory is where users place documents to be indexed. The vector d
 
 ## Agent Tools
 
-The following tools are available in `src/tools/rag.py`:
+The following tools are available in `src/Tools/RagTools.cs`:
 
 | Tool | Purpose | Quota Key |
 |------|---------|-----------|
@@ -135,15 +129,15 @@ The `VectorStore.sync()` method parses files in this priority order:
 ## Anti-Patterns
 
 1. **Never let the LLM trigger embedding.** Ingestion is deterministic and happens at startup. There is no tool for the agent to call to "index a document."
-2. **Never expose VectorStore internals.** The class, the DB connection, and the embedding function are implementation details. Only the 4 tools in `rag.py` are agent-facing.
+2. **Never expose VectorStore internals.** The class, the DB connection, and the embedding function are implementation details. Only the 4 tools in `RagTools.cs` are agent-facing.
 3. **Never give the agent both `semantic_search` AND direct file system access to the library dir.** If the agent can `read_workspace_file` on the library path, it will bypass the vector index entirely.
 4. **Never skip `init_rag_tools()`.** If you forget to call it, all RAG tools return "Error: RAG vector store not initialized."
 
 ## Pruning RAG (If Not Needed)
 
 If your project does not use RAG:
-1. Remove `sqlite-vec` and `semchunk` from `pyproject.toml`
-2. Delete `src/tools/rag.py` and `src/utils/vectorstore.py`
-3. Remove the RAG tool imports from `src/tools/__init__.py`
+1. Remove `sqlite-vec` and `semchunk` from `BasicTuiAgent.csproj`
+2. Delete `src/Tools/RagTools.cs` and `src/Utils/VectorStore.cs`
+3. Remove the RAG tool imports from `src/Tools/ToolRegistry.cs`
 4. Remove `embedding_base_url`, `embedding_model` from `api` config
 5. Remove the `settings.rag` block and RAG quota entries from `config_template.yaml`

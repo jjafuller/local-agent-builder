@@ -6,12 +6,12 @@ Always adhere to the following architecture seen in optimal blueprints (like `lo
 
 ## 1. Domain Segregation (Orchestrator vs Sub-Agent)
 Never build a monolithic "god prompt". Split instructions by domain:
-- **`ORCHESTRATOR_INSTRUCTIONS`**: The top-level agent prompt. Focus entirely on *planning*, *delegation*, and managing global state via tools (like `write_todos`).
-- **`SUBAGENT_INSTRUCTIONS`**: The isolated worker prompt. Focus strictly on *execution* and *extraction* (e.g., searching, grepping, calculating).
-- **`SUBAGENT_DELEGATION_INSTRUCTIONS`**: A highly strategic subset of instructions injected into the Orchestrator explaining *when* and *how* to use its `delegate_task` tool. Tell the orchestrator exactly what to pass into the sub-agent and how to parallelize requests.
+- **`OrchestratorInstructions`**: The top-level agent prompt. Focus entirely on *planning*, *delegation*, and managing global state via tools (like `write_todos`).
+- **`SubAgentInstructions`**: The isolated worker prompt. Focus strictly on *execution* and *extraction* (e.g., searching, grepping, calculating).
+- **`SubAgentDelegationInstructions`**: A highly strategic subset of instructions injected into the Orchestrator explaining *when* and *how* to use its `delegate_tasks` tool. Tell the orchestrator exactly what to pass into the sub-agent and how to parallelize requests.
 
 ## 2. Dynamic Quota Injection
-Agent tool schemas define what a tool *does*, but prompts define *when to stop using it*. The engine **auto-populates** quota format variables from `config_template.yaml` into all prompt templates at runtime. You do NOT need to modify `src/engine/orchestrator.py` to add quota variables.
+Agent tool schemas define what a tool *does*, but prompts define *when to stop using it*. The engine **auto-populates** quota format variables from `config_template.yaml` into all prompt templates at runtime. You do NOT need to modify `src/Engine/Orchestrator.cs` to add quota variables.
 
 **Naming Convention:** Each key under `settings.quotas` in your config YAML becomes a prompt format variable named `{key_quota}`:
 ```yaml
@@ -28,10 +28,14 @@ settings:
 ```
 
 To use in prompts, simply reference the variable:
-```python
-# In prompts.py
-SUBAGENT_INSTRUCTIONS = "... \nYou have {web_search_quota} searches maximum. \n..."
-# The engine calls .format(**_get_quota_format_vars()) automatically — no manual formatting needed!
+```csharp
+// In Prompts.cs
+public const string SubAgentInstructions = """
+You have {web_search_quota} searches maximum.
+Stop immediately if a tool reports quota exhaustion.
+""";
+
+// The engine formats quota variables automatically; do not format this string in Program.cs.
 ```
 
 > [!WARNING]
@@ -58,7 +62,7 @@ Do not maximize your quotas. Stop immediately when:
 ```
 
 ## 4. Forced Reflexion (`think_tool`)
-Always inject a lightweight `think_tool(reflection: str)` into your generic sub-agents and explicitly mandate its usage after heavy operations.
+Always inject a lightweight `think_tool` into your generic sub-agents and explicitly mandate its usage after heavy operations.
 ```markdown
 <Show Your Thinking>
 After reading a massive file or making a web search, use `think_tool` to analyze the payload:
@@ -82,35 +86,35 @@ If you find yourself caught in a loop, immediately summarize your findings and s
 </Anti-Looping>
 ```
 
-## 6. String Interpolation Safety & Startup Formatting Rules (Python Runtime Trap)
-When using formatting variables in prompt strings, you must follow these strict rules to avoid crashing the Python runtime with a `KeyError`:
-1. **NEVER Pre-Format Prompts in `src/app.py`:** Do not call `.format()` on system prompt strings (such as `ORCHESTRATOR_INSTRUCTIONS` or `SUBAGENT_INSTRUCTIONS`) inside `src/app.py`. The orchestration engine dynamically formats them at runtime (e.g., inserting `{date}`, `{task_name}`, `{delegation_instructions}`, etc.). Pre-formatting them at startup will throw a `KeyError` because runtime variables like `{task_name}` are not yet available at startup. Always pass the raw, unformatted prompt strings directly to the `AgentBuilder` and `SubAgentConfig` constructors.
-2. **Double-Braces for Non-Runtime Placeholders:** When writing custom instructions that contain literal braces (e.g., explaining JSON schemas, XML blocks, or writing placeholders like `{{run_folder}}` that the LLM should read), you **MUST** use double-braces `{{placeholder}}` or angle brackets `<placeholder>` so Python's `.format()` method ignores them at runtime. Any single-brace `{placeholder}` that is not explicitly supplied by the engine's `.format()` calls in `src/engine/orchestrator.py` will cause a fatal `KeyError` crash.
+## 6. String Interpolation Safety & Startup Formatting Rules (C#/.NET Runtime Trap)
+When using formatting variables in prompt strings, you must follow these strict rules to avoid crashing the C#/.NET runtime with a `format error`:
+1. **NEVER Pre-Format Prompts in `src/Program.cs`:** Do not call `string.Format`, interpolation, or custom replacement on system prompt strings (such as `OrchestratorInstructions` or `SubAgentInstructions`) inside `src/Program.cs`. The orchestration engine dynamically formats them at runtime (e.g., inserting `{date}`, `{task_name}`, `{delegation_instructions}`, etc.). Pre-formatting them at startup can break runtime variables like `{task_name}` before they are available. Always pass the raw, unformatted prompt strings directly to the `AgentBuilder` and `SubAgentConfig` constructors.
+2. **Double-Braces for Non-Runtime Placeholders:** When writing custom instructions that contain literal braces (e.g., explaining JSON schemas, XML blocks, or writing placeholders like `{{run_folder}}` that the LLM should read), you **MUST** use double-braces `{{placeholder}}` or angle brackets `<placeholder>` so the scaffold safe formatter ignores them at runtime. Any single-brace `{placeholder}` that is not explicitly supplied by the engine's safe-format calls in `src/Engine/Orchestrator.cs` will cause a fatal `format error` crash.
 
 ## 7. Placeholder Variable Preservation & Task Context Propagation (CRITICAL)
-When editing, customizing, or extending system prompts (especially in `src/prompts.py`), you must ensure that all required format placeholder keys are retained and that task context is correctly passed down to child agents.
+When editing, customizing, or extending system prompts (especially in `src/Prompts.cs`), you must ensure that all required format placeholder keys are retained and that task context is correctly passed down to child agents.
 
-**Available Format Variables (auto-populated by the engine — do NOT modify `engine/orchestrator.py` to add more):**
+**Available Format Variables (auto-populated by the engine — do NOT modify `Engine/Orchestrator.cs` to add more):**
 
 | Variable | Available In | Source |
 |---|---|---|
 | `{date}` | Orchestrator + Sub-agents | Current datetime, auto-set |
 | `{workspace_dir}` | Orchestrator + Sub-agents | `settings.workspace.dir` from config |
 | `{task_name}` | Sub-agents only | Passed from parent via `delegate_tasks` |
-| `{delegation_instructions}` | Orchestrator + Sub-agents | Content of `SUBAGENT_DELEGATION_INSTRUCTIONS` |
+| `{delegation_instructions}` | Orchestrator + Sub-agents | Content of `SubAgentDelegationInstructions` |
 | `{tool_name_quota}` | Orchestrator + Sub-agents | Every key under `settings.quotas` in config (see §2) |
 
 > [!TIP]
 > The engine uses a **safe formatter** that leaves unknown `{keys}` as literal text instead of crashing. If you add a custom placeholder like `{my_custom_var}` that isn't in the table above, it simply stays as `{my_custom_var}` in the rendered prompt. It won't crash the application, but the LLM will see it as literal text.
 
-1. **Do NOT Strip Essential Placeholders:** The scaffold templates (like `SUBAGENT_INSTRUCTIONS` and `ORCHESTRATOR_INSTRUCTIONS`) are pre-optimized. They contain Python format keys (like `{date}`, `{task_name}`, `{delegation_instructions}`, `{delegate_tasks_quota}`, `{fetch_url_to_workspace_quota}`) that the orchestration engine *expects* to interpolate via `.format()`. If you delete `{task_name}` from a sub-agent's instructions, the sub-agent will never receive the actual query or task details and will run blindly!
+1. **Do NOT Strip Essential Placeholders:** The scaffold templates (like `SubAgentInstructions` and `OrchestratorInstructions`) are pre-optimized. They contain runtime format keys (like `{date}`, `{task_name}`, `{delegation_instructions}`, `{delegate_tasks_quota}`, `{fetch_url_to_workspace_quota}`) that the orchestration engine expects to interpolate with the safe formatter. If you delete `{task_name}` from a sub-agent's instructions, the sub-agent will never receive the actual query or task details and will run blindly!
 2. **Explicitly Command Task Breakdown & Propagation:** In the Orchestrator's instructions, you must explicitly direct it to analyze the user's query (e.g., read it from `query.md` or the initial input), break it down into highly specific research angles/tasks, and pass *those specific angles* to the sub-agents via the `delegate_tasks` tool (rather than passing generic or hardcoded instructions).
-3. **Verify String Format Alignment:** Before completing execution, cross-reference `src/prompts.py` against `src/app.py` and `src/engine/orchestrator.py` to verify that every format key used by the code exists in your prompt strings, and that all variable context is propagated correctly.
-4. **Align Sub-Agent Config Names and Prompt Instructions:** Ensure that the `name` parameter in `SubAgentConfig` definitions inside `src/app.py` matches exactly with the `agent_id` expected by the prompt instructions and passed to the `delegate_tasks` tool. For example, if you register the analyzer sub-agent as `name="Analyzer"`, you must instruct the parent agent to pass `"agent_id": "Analyzer"` when delegating to it. Do not use mismatching names like configuring `"Analyzer"` but prompting the agent to pass `"agent_id": "page_analyzer"`, as this will trigger execution failures.
-5. **Use Auto-Populated Quota Variables:** Reference quota limits using the `{tool_name_quota}` convention (e.g. `{web_search_quota}`, `{delegate_tasks_quota}`) documented in §2. Do NOT invent custom format keys that require modifying `engine/orchestrator.py`.
+3. **Verify String Format Alignment:** Before completing execution, cross-reference `src/Prompts.cs` against `src/Program.cs` and `src/Engine/Orchestrator.cs` to verify that every format key used by the code exists in your prompt strings, and that all variable context is propagated correctly.
+4. **Align Sub-Agent Config Names and Prompt Instructions:** Ensure that the `Name` value in `SubAgentConfig` definitions inside `src/Program.cs` matches exactly with the `agent_id` expected by the prompt instructions and passed to the `delegate_tasks` tool. For example, if you register the analyzer sub-agent as `new SubAgentConfig("Analyzer", ...)`, you must instruct the parent agent to pass `"agent_id": "Analyzer"` when delegating to it. Do not use mismatching names like configuring `"Analyzer"` but prompting the agent to pass `"agent_id": "page_analyzer"`, as this will trigger execution failures.
+5. **Use Auto-Populated Quota Variables:** Reference quota limits using the `{tool_name_quota}` convention (e.g. `{web_search_quota}`, `{delegate_tasks_quota}`) documented in §2. Do NOT invent custom format keys that require modifying `Engine/Orchestrator.cs`.
 
 ## 8. Agent-ID Routing in Delegation Prompts (Multi-Agent Systems)
-In multi-agent systems with more than one sub-agent type (e.g., Searcher + Analyzer), the LLM does **not** inherently know which sub-agent to target when calling `delegate_tasks`. The `agent_id` parameter routes delegation to the correct sub-agent by matching the `name` field in `SubAgentConfig`. If `agent_id` is omitted, the engine silently defaults to `sub_agents[0]`, which is almost certainly the wrong agent.
+In multi-agent systems with more than one sub-agent type (e.g., Searcher + Analyzer), the LLM does **not** inherently know which sub-agent to target when calling `delegate_tasks`. The `agent_id` parameter routes delegation to the correct sub-agent by matching the `Name` value in `SubAgentConfig`. If `agent_id` is omitted, the engine silently defaults to the first available child sub-agent, which is almost certainly the wrong agent.
 
 **You MUST explicitly teach the LLM the available agent names and when to use each one in the system prompt.** Include a concrete call example directly in the prompt:
 
@@ -128,7 +132,7 @@ delegate_tasks(tasks=[
 ```
 
 > [!CAUTION]
-> **Double-Brace Trap:** The examples above use double-braces `{{` and `}}` because they will be embedded inside Python prompt strings processed by `.format()`. Single braces `{` are reserved for engine variables like `{date}` and `{task_name}`. If you use single braces for JSON, Python throws `ValueError: Invalid format specifier`. See §6 for details.
+> **Double-Brace Trap:** The examples above use double-braces `{{` and `}}` because they will be embedded inside C# raw prompt strings processed by the scaffold safe formatter. Single braces `{` are reserved for engine variables like `{date}` and `{task_name}`. If you use single braces for JSON, the formatter may treat JSON keys as runtime placeholders. See §6 for details.
 
 > [!WARNING]
 > **Common Mistake:** The coding agent writes prose like "dispatch Search Sub-Agents" in the prompt but never tells the LLM the exact `agent_id` string. The LLM has no way to know the name is `"Searcher"` unless you spell it out. Always include a concrete JSON example showing the exact `agent_id` value.
@@ -162,7 +166,7 @@ Example:
 ```
 
 > [!CAUTION]
-> **Double-Brace Trap:** All JSON curly braces in the above example use `{{` and `}}` because they are embedded in Python prompt strings processed by `.format()`. Using single braces `{` causes `ValueError: Invalid format specifier` at runtime. See §6.
+> **Double-Brace Trap:** All JSON curly braces in the above example use `{{` and `}}` because they are embedded in C# raw prompt strings processed by the scaffold safe formatter. Using single braces `{` can cause JSON keys to be treated as runtime placeholders. See §6.
 
 > [!CAUTION]
 > **Anti-Pattern: Tool Leaking.** If a parent agent (e.g., Searcher) is given the tools that its child agent (e.g., Analyzer) is supposed to use (like `read_workspace_file`), the LLM will skip delegation entirely and read files itself. This defeats the architecture by bloating the parent's context window. **Always withhold child-specific tools from the parent** to force proper delegation.

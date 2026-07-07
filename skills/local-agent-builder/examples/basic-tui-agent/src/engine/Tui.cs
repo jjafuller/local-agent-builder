@@ -22,15 +22,17 @@ internal static class Tui
             Y = 0,
             Width = Dim.Fill(),
             Height = Dim.Fill(3),
+            CanFocus = false,
             ReadOnly = true,
             WordWrap = true,
-            Text = "Type a message, /config, /sessions, /files, /new, or /quit.\n"
+            Text = "Type a message, /config, /sessions, /files, /new, /quit, or press Esc/Ctrl+Q.\n"
         };
         var input = new TextField("")
         {
             X = 0,
             Y = Pos.Bottom(output),
-            Width = Dim.Fill(10)
+            Width = Dim.Fill(10),
+            CanFocus = true
         };
         var send = new Button("Send")
         {
@@ -68,9 +70,18 @@ internal static class Tui
                 Submit();
             }
         };
+        top.KeyPress += args =>
+        {
+            if (args.KeyEvent.Key is Key.Esc or (Key.CtrlMask | Key.Q))
+            {
+                args.Handled = true;
+                Application.RequestStop();
+            }
+        };
 
         win.Add(output, input, send);
         top.Add(win);
+        input.SetFocus();
         Application.Run();
         Application.Shutdown();
     }

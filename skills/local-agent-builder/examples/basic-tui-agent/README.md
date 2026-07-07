@@ -31,6 +31,8 @@ This repository is built using the **Microsoft Agent Framework** and the **Termi
    dotnet run
    ```
 
+   The text input is focused when the TUI opens. Press `Enter` or the `Send` button to submit a message, and use `/quit`, `Esc`, or `Ctrl+Q` to exit.
+
 4. **CLI & Headless Mode**
    You can run the agent headlessly to process background tasks or scripts:
    ```bash
